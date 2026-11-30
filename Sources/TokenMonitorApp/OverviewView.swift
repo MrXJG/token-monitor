@@ -260,11 +260,13 @@ struct OverviewView: View {
     @ViewBuilder
     private func overviewGrid(_ data: UsageOverview) -> some View {
         let balance = data.availableBalance.map { "$\($0.formatted(.number.precision(.fractionLength(2...4))))" } ?? "-"
+        let hasRecords = store.activeCapabilities.contains(.requestDetails)
+        let hasKeySummary = store.activeCapabilities.contains(.usageSummary)
         let hitRate = data.cacheHitRate.map { "命中率 \(Int($0 * 100))%" }
         VStack(alignment: .leading, spacing: 15) {
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("可用余额").font(.caption).foregroundStyle(.secondary)
+                    Text(data.balanceIsQuota ? "剩余额度" : "可用余额").font(.caption).foregroundStyle(.secondary)
                     Text(balance)
                         .font(.system(size: 31, weight: .semibold, design: .rounded))
                         .foregroundStyle(MonitorPalette.balance)
@@ -281,9 +283,9 @@ struct OverviewView: View {
                 }
             }
             Divider()
-            if store.activeCapabilities.contains(.requestDetails) {
+            if store.showsUsageSummary {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("今日用量").font(.subheadline.weight(.semibold))
+                    Text(hasKeySummary ? "该 Key 今日用量" : "今日用量").font(.subheadline.weight(.semibold))
                     Spacer()
                     Text("\(data.calculatedTokens.formatted()) Token · \(data.todayRequests) 次请求")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -294,7 +296,9 @@ struct OverviewView: View {
                     MetricTile(title: "输出", value: data.outputTokens.formatted(), detail: nil, tint: MonitorPalette.output, symbol: "arrow.up.right")
                     MetricTile(title: "缓存读取", value: data.cacheReadTokens.formatted(), detail: hitRate, tint: MonitorPalette.cache, symbol: "tray.and.arrow.down")
                     MetricTile(title: "缓存写入", value: data.cacheWriteTokens.map { $0.formatted() } ?? "-", detail: data.cacheWriteTokens == nil ? "站点未提供" : nil, tint: .secondary, symbol: "tray.and.arrow.up")
-                    MetricTile(title: "生成速度", value: formatTokenRate(generationTokensPerSecond), detail: generationTokensPerSecond == nil ? "缺少有效耗时" : "输出 Token / 生成耗时", tint: MonitorPalette.output, symbol: "speedometer")
+                    if hasRecords {
+                        MetricTile(title: "生成速度", value: formatTokenRate(generationTokensPerSecond), detail: generationTokensPerSecond == nil ? "缺少有效耗时" : "输出 Token / 生成耗时", tint: MonitorPalette.output, symbol: "speedometer")
+                    }
                 }
                 if data.reasoningTokens > 0 {
                     HStack {
@@ -303,36 +307,55 @@ struct OverviewView: View {
                         Text(data.reasoningTokens.formatted()).monospacedDigit()
                     }.font(.caption)
                 }
+            } else if hasKeySummary {
+                Text("站点暂未返回该 Key 的用量统计。")
+                    .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("该 API Key 可读取共享余额和 Key 费用；请求与 Token 明细需使用账号密码登录。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
-            DisclosureGroup {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+            if !data.balanceIsQuota || store.showsUsageSummary {
+                cumulativeUsage(data, hasRecords: hasRecords, hasKeySummary: hasKeySummary)
+            }
+        }
+    }
+
+    private func cumulativeUsage(_ data: UsageOverview, hasRecords: Bool, hasKeySummary: Bool) -> some View {
+        DisclosureGroup {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+                if !data.balanceIsQuota {
                     summaryRow("账户余额", formatMoney(data.balance))
-                    if store.activeCapabilities.contains(.requestDetails) {
-                        summaryRow("冻结余额", formatMoney(data.frozenBalance))
-                        summaryRow("累计请求", data.requestCount.formatted())
-                        summaryRow("累计 Token", data.totalTokens.formatted())
-                        summaryRow("累计应计", formatMoney(data.usedBalance))
-                        summaryRow("累计实扣", formatMoney(data.cost))
-                        summaryRow("未覆盖金额", formatMoney(data.totalUncoveredAmount))
-                        summaryRow("API Key", data.apiKeyCount.formatted())
-                        summaryRow("平均首 Token", formatMilliseconds(data.averageFirstTokenTimeMs))
-                        summaryRow("平均响应", formatMilliseconds(data.averageResponseTimeMs))
-                    }
-                }.padding(.top, 8)
-            } label: {
-                HStack {
-                    Text("账户累计")
-                    Spacer()
+                }
+                if hasKeySummary && data.hasUsageSummary {
+                    summaryRow("累计请求", data.requestCount.formatted())
+                    summaryRow("累计 Token", data.totalTokens.formatted())
+                    summaryRow("累计实扣", formatMoney(data.cost))
+                    summaryRow("平均响应", formatMilliseconds(data.averageResponseTimeMs))
+                }
+                if hasRecords {
+                    summaryRow("冻结余额", formatMoney(data.frozenBalance))
+                    summaryRow("累计请求", data.requestCount.formatted())
+                    summaryRow("累计 Token", data.totalTokens.formatted())
+                    summaryRow("累计应计", formatMoney(data.usedBalance))
+                    summaryRow("累计实扣", formatMoney(data.cost))
+                    summaryRow("未覆盖金额", formatMoney(data.totalUncoveredAmount))
+                    summaryRow("API Key", data.apiKeyCount.formatted())
+                    summaryRow("平均首 Token", formatMilliseconds(data.averageFirstTokenTimeMs))
+                    summaryRow("平均响应", formatMilliseconds(data.averageResponseTimeMs))
+                }
+            }.padding(.top, 8)
+        } label: {
+            HStack {
+                Text(hasKeySummary ? "该 Key 累计" : "账户累计")
+                Spacer()
+                if !hasKeySummary || data.hasUsageSummary {
                     Text("\(data.totalTokens.formatted()) Token")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            .font(.subheadline.weight(.semibold))
         }
+        .font(.subheadline.weight(.semibold))
     }
 
     private func summaryRow(_ label: String, _ value: String) -> some View {

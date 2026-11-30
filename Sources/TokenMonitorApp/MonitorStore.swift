@@ -149,6 +149,11 @@ final class MonitorStore: ObservableObject {
         return provider.capabilities(for: session)
     }
 
+    var showsUsageSummary: Bool {
+        activeCapabilities.contains(.requestDetails)
+            || (activeCapabilities.contains(.usageSummary) && overview?.hasUsageSummary == true)
+    }
+
     var siteProfiles: [SiteProfile] {
         let hiddenBuiltInIDs = Set(defaults.stringArray(forKey: hiddenBuiltInSiteIDsKey) ?? [])
         let builtIns = ProviderCatalog.builtInProfiles.map { profile in

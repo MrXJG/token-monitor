@@ -47,6 +47,9 @@ enum ProviderCatalog {
         },
         ProviderDefinition(id: "zhiyao", name: "知遥 API", defaultAddress: "https://zhiyaoapi.top") { address in
             ZhiyaoProvider(baseURL: try ZhiyaoProvider.endpoint(for: address))
+        },
+        ProviderDefinition(id: "laogou", name: "老狗 API", defaultAddress: "https://api.laogou.org") { address in
+            LaogouProvider(baseURL: try LaogouProvider.endpoint(for: address))
         }
     ]
 

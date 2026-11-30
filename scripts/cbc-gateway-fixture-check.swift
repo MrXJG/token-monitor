@@ -5,11 +5,12 @@ import Foundation
 enum GatewayFixtureCheck {
     static func main() async throws {
         setbuf(stdout, nil)
+        try await checkLaogou()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [GatewayFixtureProtocol.self]
         let provider = CBCGatewayProvider(session: URLSession(configuration: configuration))
         guard provider.manifest.id == "cbc-v2",
-              ProviderCatalog.all.map(\.id).elementsEqual(["cbc-runok", "zhiyao"]),
+              ProviderCatalog.all.map(\.id).elementsEqual(["cbc-runok", "zhiyao", "laogou"]),
               CBCProvider(baseURL: try CBCProvider.endpoint(for: "https://runok.ai")).manifest.id == "cbc-runok",
               try CBCProvider.endpoint(for: "https://runok.ai/index").absoluteString == "https://runok.ai/prod-api",
               try CBCGatewayProvider.endpoint(for: "https://CBC.ICU/index").absoluteString == "https://cbc.icu",
@@ -87,6 +88,39 @@ enum GatewayFixtureCheck {
         }
         print("CBC new/legacy fixtures passed: auth, renewal, balance, trend, records, cache, group rates, account overrides, persistent change detection and HTML fallback")
     }
+    private static func checkLaogou() async throws {
+        let definition = ProviderCatalog.definition(for: "laogou")
+        let baseURL = try LaogouProvider.endpoint(for: "https://API.LAOGOU.ORG/key-usage")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LaogouFixtureProtocol.self]
+        let provider = LaogouProvider(baseURL: baseURL, session: URLSession(configuration: configuration))
+        guard try definition.makeProvider(definition.defaultAddress).manifest.id == "laogou",
+              provider.manifest.supportedAuthMethods == [.apiKey],
+              provider.manifest.capabilities.contains(.usageSummary),
+              !provider.manifest.capabilities.contains(.requestDetails) else { throw FixtureFailure.invalid }
+
+        let session = try await provider.authenticate(.apiKey, secret: " wallet ", username: nil)
+        let summary = try await provider.fetchOverview(session: session)
+        let trend = try await provider.fetchTrend(session: session, days: 7)
+        guard summary.availableBalance == Decimal(string: "12.34"), !summary.balanceIsQuota,
+              summary.hasUsageSummary, summary.todayRequests == 2, summary.requestCount == 4,
+              summary.calculatedTokens == 48, summary.totalTokens == 100,
+              summary.todayCost == Decimal(string: "0.06"), summary.cost == Decimal(string: "0.13"),
+              trend.count == 1, trend[0].id == "2026-11-29",
+              trend[0].totalTokens == 48, trend[0].cost == Decimal(string: "0.06") else {
+            throw FixtureFailure.invalid
+        }
+        let quota = try await provider.fetchOverview(session: AuthSession(token: "quota", expiresAt: nil))
+        let unlimited = try await provider.fetchOverview(session: AuthSession(token: "unlimited", expiresAt: nil))
+        guard quota.availableBalance == 0, quota.balance == nil, quota.balanceIsQuota, !quota.hasUsageSummary,
+              unlimited.availableBalance == nil else { throw FixtureFailure.invalid }
+        do {
+            _ = try await provider.authenticate(.apiKey, secret: "invalid", username: nil)
+            throw FixtureFailure.invalid
+        } catch ProviderError.unauthenticated {}
+        print("Laogou fixtures passed: catalog, API Key, wallet, quota, daily and cumulative usage, trend, unauthorized")
+    }
+
 }
 
 private enum FixtureFailure: Error { case invalid }
@@ -173,4 +207,46 @@ private final class GatewayFixtureProtocol: URLProtocol {
         }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: String]
     }
+}
+
+private final class LaogouFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems ?? []
+        let days = query.first(where: { $0.name == "days" })?.value
+        let token = request.value(forHTTPHeaderField: "Authorization")
+        let response: (Int, String)
+        if request.httpMethod != "GET" || url.host != "api.laogou.org" || url.path != "/v1/usage"
+            || !query.contains(URLQueryItem(name: "timezone", value: "Asia/Shanghai")) {
+            response = (400, "{}")
+        } else {
+            switch (token, days) {
+            case ("Bearer wallet", "1"):
+                response = (200, #"""
+                {"isValid":true,"balance":12.34,"remaining":12.34,"usage":{
+                  "today":{"requests":2,"input_tokens":20,"output_tokens":15,"cache_read_tokens":9,"cache_creation_tokens":4,"total_tokens":48,"actual_cost":0.06},
+                  "total":{"requests":4,"input_tokens":40,"output_tokens":35,"cache_read_tokens":17,"cache_creation_tokens":8,"total_tokens":100,"actual_cost":0.13},
+                  "average_duration_ms":180}}
+                """#)
+            case ("Bearer wallet", "7"):
+                response = (200, #"{"isValid":true,"daily_usage":[{"date":"2026-11-29","requests":2,"input_tokens":20,"output_tokens":15,"cache_read_tokens":9,"cache_write_tokens":4,"cost":0.09,"actual_cost":0.06}]}"#)
+            case ("Bearer quota", "1"):
+                response = (200, #"{"isValid":true,"mode":"quota_limited","remaining":0}"#)
+            case ("Bearer unlimited", "1"):
+                response = (200, #"{"isValid":true,"mode":"unrestricted","remaining":-1}"#)
+            case ("Bearer invalid", "1"):
+                response = (401, #"{"code":"INVALID_API_KEY","message":"Invalid API key"}"#)
+            default:
+                response = (400, "{}")
+            }
+        }
+        let http = HTTPURLResponse(url: url, statusCode: response.0, httpVersion: nil,
+                                   headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(response.1.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

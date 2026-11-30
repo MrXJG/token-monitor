@@ -107,7 +107,7 @@ enum RefreshFixtureCheck {
         let staleProfile = SiteProfile(id: "stale", providerID: "cbc", alias: "CBC 旧版", address: "https://cbc.icu", isBuiltIn: false)
         sitesDefaults.set(try! JSONEncoder().encode([staleProfile]), forKey: "customSiteProfiles")
         let sitesStore = MonitorStore(loadSavedCredentials: false, defaults: sitesDefaults)
-        try check(sitesStore.siteProfiles.map(\.providerID) == ["cbc-runok", "zhiyao"], "site catalog only exposes retained providers")
+        try check(sitesStore.siteProfiles.map(\.providerID) == ["cbc-runok", "zhiyao", "laogou"], "site catalog only exposes retained providers")
         try check(sitesStore.siteProfiles.allSatisfy { !$0.alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }, "built-in aliases are never empty")
         try check(!sitesStore.siteProfiles.contains(where: { $0.alias == "CBC 旧版" }), "stale custom site is migrated out once")
         let builtinCBCNew = sitesStore.siteProfiles.first(where: { $0.providerID == "cbc-runok" })!
@@ -139,7 +139,7 @@ enum RefreshFixtureCheck {
         staleAfterMigrationDefaults.set(1, forKey: "siteProfilesMigrationVersion")
         staleAfterMigrationDefaults.set(try! JSONEncoder().encode([staleProfile]), forKey: "customSiteProfiles")
         let staleAfterMigration = MonitorStore(loadSavedCredentials: false, defaults: staleAfterMigrationDefaults)
-        try check(staleAfterMigration.siteProfiles.map(\.providerID) == ["cbc-runok", "zhiyao"], "stale profiles are filtered even after an earlier migration")
+        try check(staleAfterMigration.siteProfiles.map(\.providerID) == ["cbc-runok", "zhiyao", "laogou"], "stale profiles are filtered even after an earlier migration")
         store.updateRefreshSeconds(7)
         let restored = MonitorStore(loadSavedCredentials: false, defaults: defaults)
         try check(restored.refreshSeconds == 7, "custom interval persists")

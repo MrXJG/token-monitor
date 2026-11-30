@@ -8,6 +8,7 @@ struct ProviderCapabilities: OptionSet, Sendable {
     static let cacheUsage = Self(rawValue: 1 << 3)
     static let modelBreakdown = Self(rawValue: 1 << 4)
     static let groupRates = Self(rawValue: 1 << 5)
+    static let usageSummary = Self(rawValue: 1 << 6)
 }
 
 enum AuthMethod: String, CaseIterable, Identifiable, Sendable {
@@ -70,6 +71,8 @@ struct UsageOverview: Sendable {
     var updatedAt: Date
     var cacheReadIncludedInInput = true
     var billingAccountID: String? = nil
+    var balanceIsQuota = false
+    var hasUsageSummary = true
 
     var calculatedTokens: Int {
         inputTokens + outputTokens + (cacheReadIncludedInInput ? 0 : cacheReadTokens + (cacheWriteTokens ?? 0))

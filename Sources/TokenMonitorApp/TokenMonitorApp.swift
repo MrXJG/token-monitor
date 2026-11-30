@@ -209,13 +209,14 @@ final class TokenMonitorDelegate: NSObject, NSApplicationDelegate, NSPopoverDele
             if button.title != "Token" { button.title = "Token" }
             return
         }
-        let hasUsage = store.activeCapabilities.contains(.requestDetails)
+        let hasUsage = store.showsUsageSummary
+        let balanceLabel = overview.balanceIsQuota ? "额度" : "余额"
         let title: String
         switch store.menuBarDisplay {
         case .balance:
-            title = overview.availableBalance.map { "$\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "余额 -"
+            title = overview.availableBalance.map { "$\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "\(balanceLabel) -"
         case .summary:
-            let balance = overview.availableBalance.map { "$\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "余额 -"
+            let balance = overview.availableBalance.map { "$\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "\(balanceLabel) -"
             title = hasUsage ? "\(balance) · \(compactTokens(overview.calculatedTokens))" : balance
         case .todayTokens:
             title = hasUsage ? "\(compactTokens(overview.calculatedTokens)) Token" : "Token -"

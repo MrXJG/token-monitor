@@ -24,6 +24,7 @@ swiftc -parse-as-library -O \
   Sources/TokenMonitorApp/CBCProvider.swift \
   Sources/TokenMonitorApp/CBCGatewayProvider.swift \
   Sources/TokenMonitorApp/ZhiyaoProvider.swift \
+  Sources/TokenMonitorApp/LaogouProvider.swift \
   Sources/TokenMonitorApp/ProviderCatalog.swift \
   Sources/TokenMonitorApp/UsageAggregator.swift \
   Sources/TokenMonitorApp/GroupRateMonitor.swift \
@@ -37,6 +38,7 @@ swiftc -parse-as-library -O \
   Sources/TokenMonitorApp/CBCProvider.swift \
   Sources/TokenMonitorApp/CBCGatewayProvider.swift \
   Sources/TokenMonitorApp/ZhiyaoProvider.swift \
+  Sources/TokenMonitorApp/LaogouProvider.swift \
   Sources/TokenMonitorApp/ProviderCatalog.swift \
   Sources/TokenMonitorApp/UsageAggregator.swift \
   Sources/TokenMonitorApp/CredentialVault.swift \
@@ -52,6 +54,7 @@ swiftc -parse-as-library -O \
   Sources/TokenMonitorApp/CBCProvider.swift \
   Sources/TokenMonitorApp/CBCGatewayProvider.swift \
   Sources/TokenMonitorApp/ZhiyaoProvider.swift \
+  Sources/TokenMonitorApp/LaogouProvider.swift \
   Sources/TokenMonitorApp/ProviderCatalog.swift \
   Sources/TokenMonitorApp/UsageAggregator.swift \
   Sources/TokenMonitorApp/CredentialVault.swift \
