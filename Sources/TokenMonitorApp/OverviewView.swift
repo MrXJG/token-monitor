@@ -77,9 +77,15 @@ struct OverviewView: View {
                                 .foregroundStyle(.primary)
                             if let hint = store.recoveryHint { Text(hint).foregroundStyle(.secondary) }
                             HStack {
-                                Button("重试") { Task { await store.refresh() } }
-                                    .disabled(store.isRefreshing || store.isLoadingMoreRecords || store.session == nil)
-                                Button("连接设置", action: onSettings)
+                                if store.session != nil {
+                                    Button("重试") { Task { await store.refresh() } }
+                                        .disabled(store.isRefreshing || store.isLoadingMoreRecords)
+                                    Button("连接设置", action: onSettings)
+                                } else {
+                                    Button("去登录", action: onSettings)
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(MonitorPalette.balance)
+                                }
                             }
                         }
                         .font(.caption)
@@ -137,6 +143,15 @@ struct OverviewView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .accessibilityLabel("当前站点：\(store.displaySiteAlias)")
+                if store.session?.method == .apiKey && !store.activeCapabilities.contains(.requestDetails) {
+                    Text("单 Key")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                        .help("当前为单 API Key 模式，仅统计该 Key 用量；余额为账号共享余额")
+                }
                 if store.activeCapabilities.contains(.groupRates) {
                     Button { showsRateDetails.toggle() } label: {
                         HStack(spacing: 3) {
@@ -298,6 +313,7 @@ struct OverviewView: View {
                     MetricTile(title: "缓存写入", value: data.cacheWriteTokens.map { $0.formatted() } ?? "-", detail: data.cacheWriteTokens == nil ? "站点未提供" : nil, tint: .secondary, symbol: "tray.and.arrow.up")
                     if hasRecords {
                         MetricTile(title: "生成速度", value: formatTokenRate(generationTokensPerSecond), detail: generationTokensPerSecond == nil ? "缺少有效耗时" : "输出 Token / 生成耗时", tint: MonitorPalette.output, symbol: "speedometer")
+                        MetricTile(title: "平均响应", value: formatMilliseconds(averageResponseTimeMs(for: data)), detail: averageFirstTokenDetail(for: data), tint: MonitorPalette.input, symbol: "timer")
                     }
                 }
                 if data.reasoningTokens > 0 {
@@ -411,6 +427,25 @@ struct OverviewView: View {
 
     private var generationTokensPerSecond: Double? {
         UsageAggregator.generationTokensPerSecond(records: store.todayRecords)
+    }
+
+    private func averageResponseTimeMs(for data: UsageOverview) -> Double? {
+        let durations = store.todayRecords.compactMap(\.durationMs).filter { $0 > 0 }
+        if !durations.isEmpty {
+            return Double(durations.reduce(0, +)) / Double(durations.count)
+        }
+        return data.averageResponseTimeMs
+    }
+
+    private func averageFirstTokenDetail(for data: UsageOverview) -> String {
+        let firstTokens = store.todayRecords.compactMap(\.timeToFirstTokenMs).filter { $0 > 0 }
+        let avgFirstToken: Double? = !firstTokens.isEmpty
+            ? Double(firstTokens.reduce(0, +)) / Double(firstTokens.count)
+            : data.averageFirstTokenTimeMs
+        if let avgFirstToken {
+            return "首字 \(formatMilliseconds(avgFirstToken))"
+        }
+        return "单次请求平均耗时"
     }
 
     private func formatTokenRate(_ value: Double?) -> String {

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @ViewState private var usesCustomRefresh = false
     @ViewState private var selectedSection: SettingsSection
     @ViewState private var showsAdvancedAddress = false
+    @ViewState private var showsSiteManagement = false
     @ViewState private var sitePendingHiding: SiteProfile?
     @ViewState private var showsWebLogin = false
     enum SettingsSection: String, CaseIterable, Identifiable {
@@ -62,102 +63,6 @@ struct SettingsView: View {
                     if selectedSection == .connection {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("站点与登录").font(.headline)
-                        Text("站点别名").font(.caption).foregroundStyle(.secondary)
-                        TextField("例如：知遥 API", text: Binding(
-                            get: { store.siteAlias }, set: { store.updateSiteAlias($0) }
-                        ))
-                        .textFieldStyle(.roundedBorder)
-                        Text("别名只用于应用显示，不会改变连接地址。")
-                            .font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            Button {
-                                store.beginAddingSite()
-                                showsAdvancedAddress = true
-                            } label: {
-                                Label("添加站点", systemImage: "plus")
-                            }
-                            .buttonStyle(.bordered)
-                            if (try? ProviderCatalog.definition(for: store.providerID).makeProvider(store.siteAddress)) != nil,
-                               !store.currentSiteProfileIsBuiltIn,
-                               !store.currentSiteProfileIsSaved {
-                                Button {
-                                    store.addCurrentSiteProfile()
-                                } label: {
-                                    Label("保存为站点", systemImage: "plus")
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                            if !store.currentSiteProfileIsBuiltIn && store.currentSiteProfileIsSaved {
-                                Label("已保存为独立站点", systemImage: "checkmark.circle")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        if !store.siteProfiles.filter(\.isBuiltIn).isEmpty {
-                            Divider().padding(.vertical, 3)
-                            Text("内置站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            ForEach(store.siteProfiles.filter(\.isBuiltIn)) { profile in
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
-                                        Text(ProviderCatalog.definition(for: profile.providerID).name)
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 6)
-                                    Button { sitePendingHiding = profile } label: {
-                                        Image(systemName: "eye.slash")
-                                            .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("隐藏 \(profile.alias)")
-                                    .accessibilityLabel("隐藏内置站点 \(profile.alias)")
-                                    .disabled(!store.canHideSite || store.isRefreshing || store.isLoggingIn)
-                                }
-                                .padding(.vertical, 3)
-                            }
-                        }
-                        if !store.customSiteProfiles.filter({ !$0.isHidden }).isEmpty {
-                            Divider().padding(.vertical, 3)
-                            Text("自定义站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            ForEach(store.customSiteProfiles.filter { !$0.isHidden }) { profile in
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
-                                        Text("\(ProviderCatalog.definition(for: profile.providerID).name) · \(profile.address)")
-                                            .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 6)
-                                    Button { sitePendingHiding = profile } label: {
-                                        Image(systemName: "eye.slash")
-                                            .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("隐藏 \(profile.alias)")
-                                    .accessibilityLabel("隐藏站点 \(profile.alias)")
-                                    .disabled(!store.canHideSite || store.isRefreshing || store.isLoggingIn)
-                                }
-                                .padding(.vertical, 3)
-                            }
-                        }
-                        if !store.hiddenSiteProfiles.isEmpty {
-                            Divider().padding(.vertical, 3)
-                            Text("已隐藏站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            ForEach(store.hiddenSiteProfiles) { profile in
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
-                                        Text("\(ProviderCatalog.definition(for: profile.providerID).name) · \(profile.address)")
-                                            .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 6)
-                                    Button { store.restoreSiteProfile(profile) } label: {
-                                        Label("恢复", systemImage: "eye")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .help("恢复 \(profile.alias)")
-                                }
-                                .padding(.vertical, 3)
-                            }
-                        }
                         if ProviderCatalog.all.count > 1 {
                             Picker("站点类型", selection: Binding(get: { store.providerID }, set: { store.updateProviderID($0) })) {
                                 ForEach(ProviderCatalog.all, id: \.id) { definition in
@@ -273,6 +178,109 @@ struct SettingsView: View {
                             Text(store.recoveryHint ?? "请检查登录信息和服务地址后重试。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        Divider().padding(.vertical, 4)
+                        DisclosureGroup("站点别名与管理", isExpanded: $showsSiteManagement) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("站点别名").font(.caption).foregroundStyle(.secondary)
+                                TextField("例如：知遥 API", text: Binding(
+                                    get: { store.siteAlias }, set: { store.updateSiteAlias($0) }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                Text("别名只用于应用显示，不会改变连接地址。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 8) {
+                                    Button {
+                                        store.beginAddingSite()
+                                        showsAdvancedAddress = true
+                                    } label: {
+                                        Label("添加站点", systemImage: "plus")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    if (try? ProviderCatalog.definition(for: store.providerID).makeProvider(store.siteAddress)) != nil,
+                                       !store.currentSiteProfileIsBuiltIn,
+                                       !store.currentSiteProfileIsSaved {
+                                        Button {
+                                            store.addCurrentSiteProfile()
+                                        } label: {
+                                            Label("保存为站点", systemImage: "plus")
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                    if !store.currentSiteProfileIsBuiltIn && store.currentSiteProfileIsSaved {
+                                        Label("已保存为独立站点", systemImage: "checkmark.circle")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                if !store.siteProfiles.filter(\.isBuiltIn).isEmpty {
+                                    Divider().padding(.vertical, 3)
+                                    Text("内置站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    ForEach(store.siteProfiles.filter(\.isBuiltIn)) { profile in
+                                        HStack(spacing: 8) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
+                                                Text(ProviderCatalog.definition(for: profile.providerID).name)
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            Spacer(minLength: 6)
+                                            Button { sitePendingHiding = profile } label: {
+                                                Image(systemName: "eye.slash")
+                                                    .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .help("隐藏 \(profile.alias)")
+                                            .accessibilityLabel("隐藏内置站点 \(profile.alias)")
+                                            .disabled(!store.canHideSite || store.isRefreshing || store.isLoggingIn)
+                                        }
+                                        .padding(.vertical, 3)
+                                    }
+                                }
+                                if !store.customSiteProfiles.filter({ !$0.isHidden }).isEmpty {
+                                    Divider().padding(.vertical, 3)
+                                    Text("自定义站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    ForEach(store.customSiteProfiles.filter { !$0.isHidden }) { profile in
+                                        HStack(spacing: 8) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
+                                                Text("\(ProviderCatalog.definition(for: profile.providerID).name) · \(profile.address)")
+                                                    .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                                            }
+                                            Spacer(minLength: 6)
+                                            Button { sitePendingHiding = profile } label: {
+                                                Image(systemName: "eye.slash")
+                                                    .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .help("隐藏 \(profile.alias)")
+                                            .accessibilityLabel("隐藏站点 \(profile.alias)")
+                                            .disabled(!store.canHideSite || store.isRefreshing || store.isLoggingIn)
+                                        }
+                                        .padding(.vertical, 3)
+                                    }
+                                }
+                                if !store.hiddenSiteProfiles.isEmpty {
+                                    Divider().padding(.vertical, 3)
+                                    Text("已隐藏站点").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    ForEach(store.hiddenSiteProfiles) { profile in
+                                        HStack(spacing: 8) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(profile.alias).font(.body.weight(.medium)).lineLimit(1)
+                                                Text("\(ProviderCatalog.definition(for: profile.providerID).name) · \(profile.address)")
+                                                    .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                                            }
+                                            Spacer(minLength: 6)
+                                            Button { store.restoreSiteProfile(profile) } label: {
+                                                Label("恢复", systemImage: "eye")
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .help("恢复 \(profile.alias)")
+                                        }
+                                        .padding(.vertical, 3)
+                                    }
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+                        .font(.subheadline.weight(.medium))
                     }
                     }
                     if selectedSection == .refresh {

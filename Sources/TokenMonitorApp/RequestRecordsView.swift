@@ -7,6 +7,7 @@ struct RequestRecordsView: View {
     @ObservedObject var store: MonitorStore
     @ViewState private var status = "全部"
     @ViewState private var model = "全部"
+    @ViewState private var keyFilter = "全部"
     @ViewState private var period = "全部时间"
     @ViewState private var sortByCost = false
     @ViewState private var selectedID: String?
@@ -18,13 +19,18 @@ struct RequestRecordsView: View {
     }
 
     private var models: [String] { Array(Set(store.recentRecords.map(\.modelName))).sorted() }
+    private var keys: [String] {
+        Array(Set(store.recentRecords.compactMap { $0.keyName?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
+    }
     private var filtered: [UsageRecord] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
         let today = calendar.startOfDay(for: Date())
         let start = period == "今天" ? today : calendar.date(byAdding: .day, value: -6, to: today)!
         return store.recentRecords.filter {
-            (status == "全部" || status == $0.status) && (model == "全部" || model == $0.modelName) &&
+            (status == "全部" || status == $0.status) &&
+            (model == "全部" || model == $0.modelName) &&
+            (keyFilter == "全部" || keyFilter == $0.keyName?.trimmingCharacters(in: .whitespacesAndNewlines)) &&
             (period == "全部时间" || ($0.requestTime.map { $0 >= start } ?? false))
         }.sorted {
             if sortByCost { return ($0.cost ?? 0) > ($1.cost ?? 0) }
@@ -41,7 +47,7 @@ struct RequestRecordsView: View {
                     Spacer()
                     Text("显示 \(filtered.count) 条").font(.caption).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     Picker("状态", selection: $status) {
                         ForEach(["全部", "成功", "失败", "处理中"], id: \.self) { Text($0).tag($0) }
                     }.frame(maxWidth: .infinity)
@@ -50,7 +56,13 @@ struct RequestRecordsView: View {
                         ForEach(models, id: \.self) { Text($0).tag($0) }
                     }.frame(maxWidth: .infinity)
                 }.pickerStyle(.menu).font(.caption)
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    if keys.count > 1 {
+                        Picker("Key", selection: $keyFilter) {
+                            Text("全部 Key").tag("全部")
+                            ForEach(keys, id: \.self) { Text($0).tag($0) }
+                        }.frame(maxWidth: .infinity)
+                    }
                     Picker("时间", selection: $period) {
                         ForEach(["全部时间", "今天", "近 7 天"], id: \.self) { Text($0).tag($0) }
                     }.frame(maxWidth: .infinity)
@@ -59,12 +71,13 @@ struct RequestRecordsView: View {
                         Text("费用最高").tag(true)
                     }.frame(maxWidth: .infinity)
                 }.pickerStyle(.menu).font(.caption)
-                Text("筛选已加载记录 · \(store.recentRecords.count) / \(max(store.recentRecordsTotal, store.recentRecords.count)) 条")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 HStack {
-                    Text(store.recordsUpdated.map { "记录更新于 \($0.formatted(.dateTime.hour().minute().second()))" } ?? "记录尚未更新")
+                    Text("已加载 \(store.recentRecords.count) / \(max(store.recentRecordsTotal, store.recentRecords.count)) 条")
+                        .monospacedDigit()
                     Spacer()
-                    if store.recordsError != nil { Label("保留旧记录", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    if store.recordsError != nil {
+                        Label("保留旧记录", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
                 }.font(.caption2).foregroundStyle(.secondary)
                 Divider()
                 if filtered.isEmpty {
@@ -73,8 +86,8 @@ struct RequestRecordsView: View {
                             .font(.subheadline)
                         Text(store.canLoadMoreRecords ? "可加载更多历史记录后继续筛选。" : "尝试调整状态、模型或时间范围。")
                             .font(.caption).foregroundStyle(.secondary)
-                        if status != "全部" || model != "全部" || period != "全部时间" {
-                            Button("清除筛选") { status = "全部"; model = "全部"; period = "全部时间" }
+                        if status != "全部" || model != "全部" || keyFilter != "全部" || period != "全部时间" {
+                            Button("清除筛选") { status = "全部"; model = "全部"; keyFilter = "全部"; period = "全部时间" }
                         }
                     }.padding(.vertical, 18)
                 }
@@ -100,12 +113,13 @@ struct RequestRecordsView: View {
         .onChange(of: selectedID) { _, value in store.isShowingRequestDetail = value != nil }
         .onDisappear { store.isShowingRequestDetail = false }
         .onChange(of: store.provider.manifest.id) { _, _ in
-            status = "全部"; model = "全部"; period = "全部时间"; selectedID = nil
+            status = "全部"; model = "全部"; keyFilter = "全部"; period = "全部时间"; selectedID = nil
         }
         .onChange(of: store.recentRecords.map(\.id)) { _, values in
             if let selectedID, !values.contains(selectedID) { self.selectedID = nil }
         }
         .onChange(of: models) { _, values in if model != "全部", !values.contains(model) { model = "全部" } }
+        .onChange(of: keys) { _, values in if keyFilter != "全部", !values.contains(keyFilter) { keyFilter = "全部" } }
         .onExitCommand { selectedID = nil }
     }
     private func row(_ record: UsageRecord) -> some View {
@@ -117,8 +131,10 @@ struct RequestRecordsView: View {
                 Text(record.modelName).font(.caption.weight(.semibold)).lineLimit(2)
                 Text("\(record.status) · 输入 \(record.inputTokens.formatted()) · 输出 \(record.outputTokens.formatted())")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                Text("\(record.requestTime?.formatted(.dateTime.month().day().hour().minute()) ?? "时间未提供") · 缓存 \(record.cacheReadTokens.formatted())")
+                Text(metadataLine(for: record))
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 8) {
                 Text(money(record.cost)).font(.caption.monospacedDigit())
@@ -172,6 +188,15 @@ struct RequestRecordsView: View {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string)
         copiedMessage = message
     }
+    private func metadataLine(for record: UsageRecord) -> String {
+        let time = record.requestTime?.formatted(.dateTime.month().day().hour().minute()) ?? "时间未提供"
+        let cache = "缓存 \(record.cacheReadTokens.formatted())"
+        if let key = record.keyName?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            return "\(time) · \(cache) · \(key)"
+        }
+        return "\(time) · \(cache)"
+    }
+
     private func money(_ value: Decimal?) -> String { value.map { "$" + $0.formatted(.number.precision(.fractionLength(4))) } ?? "费用未提供" }
     private func milliseconds(_ value: Int?) -> String? { value.map { "\($0.formatted()) ms" } }
 }
