@@ -13,6 +13,7 @@ struct SettingsView: View {
     @ViewState private var selectedSection: SettingsSection
     @ViewState private var showsAdvancedAddress = false
     @ViewState private var sitePendingHiding: SiteProfile?
+    @ViewState private var showsWebLogin = false
     enum SettingsSection: String, CaseIterable, Identifiable {
         case connection = "连接", refresh = "刷新", menuBar = "菜单栏"
         var id: String { rawValue }
@@ -193,48 +194,73 @@ struct SettingsView: View {
                             Text("API Key 仅提供共享余额和该 Key 费用；Token 明细请使用账号密码。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        if store.authMethod == .password {
-                            Text(store.providerID == "cbc-v2" ? "邮箱" : "账号")
+                        if store.providerID == "laogou" && store.authMethod == .apiKey {
+                            Text("API Key 仅统计该单个 Key 的用量；如需合并账号下所有 Key 并查看请求明细与倍率，请使用「网页登录」。")
                                 .font(.caption).foregroundStyle(.secondary)
-                            TextField(store.providerID == "cbc-v2" ? "邮箱" : "账号", text: $store.username)
-                                .textContentType(store.providerID == "cbc-v2" ? .emailAddress : .username)
-                                .focused($focusedField, equals: .username)
                         }
-                        Text(store.authMethod == .apiKey ? "API Key" : "密码")
-                            .font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            Group {
-                                if store.revealsSecret {
-                                    TextField(store.authMethod == .apiKey ? "API Key" : "密码", text: $store.secret)
-                                } else {
-                                    SecureField(store.authMethod == .apiKey ? "API Key" : "密码", text: $store.secret)
+                        if store.authMethod == .webLogin {
+                            Text("打开内置网页完成登录与人机验证后，将同步账号下全部 Key 的用量、请求明细和分组倍率，并自动续期。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 10) {
+                                Button { showsWebLogin = true } label: {
+                                    HStack(spacing: 7) {
+                                        if store.isLoggingIn { ProgressView().controlSize(.small) }
+                                        Text(store.isLoggingIn ? "同步中…" : "打开网页登录")
+                                    }
+                                    .frame(width: 126)
                                 }
-                            }
-                            .focused($focusedField, equals: .secret)
-                            .onSubmit { Task { await store.login() } }
-                            Button { store.revealsSecret.toggle() } label: {
-                                Image(systemName: store.revealsSecret ? "eye.slash" : "eye")
-                                    .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
-                            }
-                            .buttonStyle(.plain)
-                            .help(store.revealsSecret ? "隐藏密钥" : "显示密钥")
-                            .accessibilityLabel(store.revealsSecret ? "隐藏密钥" : "显示密钥")
-                        }
-                        HStack(spacing: 10) {
-                            Button { Task { await store.login() } } label: {
-                                HStack(spacing: 7) {
-                                    if store.isLoggingIn { ProgressView().controlSize(.small) }
-                                    Text(store.isLoggingIn ? "登录中…" : "登录并刷新")
+                                .buttonStyle(.borderedProminent)
+                                .tint(MonitorPalette.balance)
+                                .disabled(store.isLoggingIn || webLoginURL == nil)
+                                if store.session != nil && isCurrentSite {
+                                    Button("退出登录", role: .destructive) { store.logout() }
                                 }
-                                .frame(width: 126)
+                                Spacer()
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(MonitorPalette.balance)
-                            .disabled(store.isLoggingIn || store.secret.isEmpty || (store.authMethod == .password && store.username.isEmpty) || (try? ProviderCatalog.definition(for: store.providerID).makeProvider(store.siteAddress)) == nil)
-                            if store.session != nil && isCurrentSite {
-                                Button("退出登录", role: .destructive) { store.logout() }
+                        } else {
+                            if store.authMethod == .password {
+                                Text(store.providerID == "cbc-v2" ? "邮箱" : "账号")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                TextField(store.providerID == "cbc-v2" ? "邮箱" : "账号", text: $store.username)
+                                    .textContentType(store.providerID == "cbc-v2" ? .emailAddress : .username)
+                                    .focused($focusedField, equals: .username)
                             }
-                            Spacer()
+                            Text(store.authMethod == .apiKey ? "API Key" : "密码")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Group {
+                                    if store.revealsSecret {
+                                        TextField(store.authMethod == .apiKey ? "API Key" : "密码", text: $store.secret)
+                                    } else {
+                                        SecureField(store.authMethod == .apiKey ? "API Key" : "密码", text: $store.secret)
+                                    }
+                                }
+                                .focused($focusedField, equals: .secret)
+                                .onSubmit { Task { await store.login() } }
+                                Button { store.revealsSecret.toggle() } label: {
+                                    Image(systemName: store.revealsSecret ? "eye.slash" : "eye")
+                                        .frame(width: MonitorLayout.iconTarget, height: MonitorLayout.iconTarget)
+                                }
+                                .buttonStyle(.plain)
+                                .help(store.revealsSecret ? "隐藏密钥" : "显示密钥")
+                                .accessibilityLabel(store.revealsSecret ? "隐藏密钥" : "显示密钥")
+                            }
+                            HStack(spacing: 10) {
+                                Button { Task { await store.login() } } label: {
+                                    HStack(spacing: 7) {
+                                        if store.isLoggingIn { ProgressView().controlSize(.small) }
+                                        Text(store.isLoggingIn ? "登录中…" : "登录并刷新")
+                                    }
+                                    .frame(width: 126)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(MonitorPalette.balance)
+                                .disabled(store.isLoggingIn || store.secret.isEmpty || (store.authMethod == .password && store.username.isEmpty) || (try? ProviderCatalog.definition(for: store.providerID).makeProvider(store.siteAddress)) == nil)
+                                if store.session != nil && isCurrentSite {
+                                    Button("退出登录", role: .destructive) { store.logout() }
+                                }
+                                Spacer()
+                            }
                         }
                         if let status = store.loginStatus, isCurrentSite {
                             Label(status, systemImage: store.lastError == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -329,7 +355,7 @@ struct SettingsView: View {
         .frame(width: MonitorLayout.settingsWidth, height: MonitorLayout.settingsHeight)
         .background(MonitorMaterial(material: .popover))
         .onAppear {
-            focusedField = store.authMethod == .password ? .username : .secret
+            focusedField = defaultFocusField
             usesCustomRefresh = !RefreshPolicy.presets.contains(store.refreshSeconds)
             customRefreshText = String(Int(store.refreshSeconds))
         }
@@ -338,10 +364,23 @@ struct SettingsView: View {
         .onChange(of: store.authMethod) { _, _ in
             store.secret = ""
             store.revealsSecret = false
-            focusedField = store.authMethod == .password ? .username : .secret
+            focusedField = defaultFocusField
         }
         .onChange(of: store.providerID) { _, _ in
-            focusedField = store.authMethod == .password ? .username : .secret
+            focusedField = defaultFocusField
+        }
+        .sheet(isPresented: $showsWebLogin) {
+            if let url = webLoginURL {
+                WebLoginSheet(
+                    siteName: store.siteAlias,
+                    loginURL: url,
+                    onCaptured: { accessToken, refreshToken in
+                        showsWebLogin = false
+                        Task { await store.completeWebLogin(accessToken: accessToken, refreshToken: refreshToken) }
+                    },
+                    onCancel: { showsWebLogin = false }
+                )
+            }
         }
         .confirmationDialog("隐藏自定义站点？", item: $sitePendingHiding, titleVisibility: .visible) { profile in
             Button("隐藏 \(profile.alias)") { store.hideSiteProfile(profile) }
@@ -349,6 +388,19 @@ struct SettingsView: View {
         } message: { profile in
             Text("\(profile.alias) 会从切换列表隐藏，但连接配置、登录凭据、别名和倍率变化记录都会保留，可在设置中恢复。")
         }
+    }
+
+    private var defaultFocusField: Field? {
+        switch store.authMethod {
+        case .password: .username
+        case .apiKey: .secret
+        case .webLogin: nil
+        }
+    }
+
+    private var webLoginURL: URL? {
+        guard let base = try? LaogouProvider.endpoint(for: store.siteAddress) else { return nil }
+        return base.appendingPathComponent("login")
     }
 
     private var appVersion: String {

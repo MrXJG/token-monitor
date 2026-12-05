@@ -56,6 +56,8 @@ struct ZhiyaoProvider: UsageProvider {
                 throw ProviderError.server("API Key 无法读取余额")
             }
             return AuthSession(token: secret, expiresAt: nil, method: .apiKey)
+        case .webLogin:
+            throw ProviderError.unsupported("当前站点不支持网页登录")
         }
     }
 

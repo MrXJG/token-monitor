@@ -374,6 +374,67 @@ final class MonitorStore: ObservableObject {
         }
     }
 
+    func completeWebLogin(accessToken: String, refreshToken: String?) async {
+        guard !isLoggingIn else { return }
+        let startingRevision = refreshRevision
+        isLoggingIn = true
+        defer { isLoggingIn = false }
+        loginStatus = "正在验证网页登录会话…"
+        lastError = nil
+        recoveryHint = nil
+        do {
+            let submittedAddress = siteAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            let selectedID = providerID
+            let definition = ProviderCatalog.definition(for: selectedID)
+            let candidate = try definition.makeProvider(submittedAddress)
+            let newSession = try await candidate.authenticate(.webLogin, secret: accessToken, username: refreshToken)
+            guard startingRevision == refreshRevision,
+                  providerID == selectedID,
+                  siteAddress.trimmingCharacters(in: .whitespacesAndNewlines) == submittedAddress else { return }
+            try await credentials.saveLogin(
+                sessionToken: newSession.token,
+                sessionAccount: sessionAccount(for: candidate),
+                apiKey: nil,
+                apiKeyAccount: apiKeyAccount(for: candidate),
+                username: nil,
+                usernameAccount: usernameAccount(for: candidate),
+                password: nil,
+                passwordAccount: passwordAccount(for: candidate),
+                refreshToken: newSession.refreshToken,
+                refreshAccount: refreshAccount(for: candidate)
+            )
+            guard startingRevision == refreshRevision else { return }
+            refreshRevision += 1
+            isRefreshing = false
+            clearSnapshot()
+            provider = candidate
+            session = newSession
+            authMethod = .webLogin
+            selectedTab = 0
+            secret = ""
+            siteAddress = submittedAddress
+            siteAlias = Self.nonEmptyAlias(defaults.string(forKey: Self.siteAliasKey(providerID: selectedID, address: submittedAddress)), fallback: definition.name)
+            defaults.set(selectedID, forKey: "providerID")
+            defaults.set(submittedAddress, forKey: "siteAddress.\(selectedID)")
+            defaults.set(AuthMethod.webLogin.rawValue, forKey: "authMethod.\(candidate.manifest.id)")
+            addCurrentSiteProfile()
+            loginStatus = "网页登录成功，正在同步数据"
+            let loginRevision = refreshRevision
+            await refresh()
+            if loginRevision == refreshRevision, lastError == nil, lastUpdated != nil {
+                loginStatus = "网页登录成功，数据已更新"
+            } else if loginRevision == refreshRevision, lastError != nil {
+                loginStatus = "网页登录成功，数据更新失败"
+            }
+        } catch {
+            if startingRevision == refreshRevision {
+                loginStatus = nil
+                lastError = error.localizedDescription
+                recoveryHint = ErrorRecovery.hint(for: error)
+            }
+        }
+    }
+
     func logout() {
         refreshRevision += 1
         isRefreshing = false
@@ -600,6 +661,12 @@ final class MonitorStore: ObservableObject {
                     return nil
                 }
                 newSession = try await provider.authenticate(.password, secret: password, username: username)
+            case .webLogin:
+                if revision == refreshRevision {
+                    lastError = "网页登录会话已过期，请点击「打开网页登录」重新验证"
+                    recoveryHint = "完成网页登录和人机验证后即可恢复同步。"
+                }
+                return nil
             }
             guard revision == refreshRevision else { return nil }
             try await credentials.saveSession(newSession.token, account: sessionAccount(for: provider),

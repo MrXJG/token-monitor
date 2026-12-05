@@ -79,6 +79,8 @@ struct CBCProvider: UsageProvider {
                 throw ProviderError.server(response.msg ?? "登录失败，站点可能要求验证码")
             }
             return AuthSession(token: token, expiresAt: nil, method: method)
+        case .webLogin:
+            throw ProviderError.unsupported("当前站点不支持网页登录")
         }
     }
 

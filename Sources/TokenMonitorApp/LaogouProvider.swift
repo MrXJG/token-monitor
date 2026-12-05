@@ -3,13 +3,14 @@ import Foundation
 struct LaogouProvider: UsageProvider {
     let baseURL: URL
     let session: URLSession
+    private var gateway: CBCGatewayProvider { CBCGatewayProvider(baseURL: baseURL, session: session) }
 
     var manifest: ProviderManifest {
         let isDefault = baseURL.absoluteString == "https://api.laogou.org"
         return ProviderManifest(id: isDefault ? "laogou" : "laogou:\(baseURL.absoluteString)",
                                 name: isDefault ? "老狗 API" : baseURL.host!,
-                                capabilities: [.balance, .usageSummary, .usageTrend],
-                                supportedAuthMethods: [.apiKey])
+                                capabilities: [.balance, .usageTrend, .requestDetails, .cacheUsage, .modelBreakdown, .groupRates],
+                                supportedAuthMethods: [.webLogin, .apiKey])
     }
 
     init(baseURL: URL, session: URLSession = .shared) {
@@ -22,7 +23,7 @@ struct LaogouProvider: UsageProvider {
               components.scheme?.lowercased() == "https", let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
-              ["", "v1", "key-usage"].contains(components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+              ["", "v1", "key-usage", "login", "dashboard", "api/v1"].contains(components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         else { throw ProviderError.invalidURL }
         components.scheme = "https"
         components.host = host.lowercased()
@@ -31,14 +32,39 @@ struct LaogouProvider: UsageProvider {
         return url
     }
 
+    func capabilities(for session: AuthSession) -> ProviderCapabilities {
+        session.method == .apiKey ? [.balance, .usageSummary, .usageTrend] : manifest.capabilities
+    }
+
     func authenticate(_ method: AuthMethod, secret: String, username: String?) async throws -> AuthSession {
         let token = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard method == .apiKey, !token.isEmpty else { throw ProviderError.unauthenticated }
-        _ = try await fetchUsage(token: token, days: 1)
-        return AuthSession(token: token, expiresAt: nil, method: .apiKey)
+        guard !token.isEmpty else { throw ProviderError.unauthenticated }
+        switch method {
+        case .webLogin:
+            let refreshToken = username?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = AuthSession(token: token, expiresAt: nil, method: .webLogin,
+                                        refreshToken: refreshToken?.isEmpty == false ? refreshToken : nil)
+            _ = try await gateway.fetchOverview(session: candidate)
+            return candidate
+        case .apiKey:
+            _ = try await fetchUsage(token: token, days: 1)
+            return AuthSession(token: token, expiresAt: nil, method: .apiKey)
+        case .password:
+            throw ProviderError.unsupported("老狗 API 开启了人机验证，请使用网页登录或 API Key")
+        }
+    }
+
+    func renewSession(_ old: AuthSession) async throws -> AuthSession {
+        guard old.method == .webLogin else { throw ProviderError.unauthenticated }
+        var renewed = try await gateway.renewSession(old)
+        renewed.method = .webLogin
+        return renewed
     }
 
     func fetchOverview(session: AuthSession) async throws -> UsageOverview {
+        if session.method == .webLogin {
+            return try await gateway.fetchOverview(session: session)
+        }
         let response = try await fetchUsage(token: session.token, days: 1)
         let today = response.usage?.today
         let total = response.usage?.total
@@ -60,6 +86,9 @@ struct LaogouProvider: UsageProvider {
 
     func fetchTrend(session: AuthSession, days: Int) async throws -> [UsageBucket] {
         guard days > 0 else { return [] }
+        if session.method == .webLogin {
+            return try await gateway.fetchTrend(session: session, days: days)
+        }
         let response = try await fetchUsage(token: session.token, days: days)
         let formatter = Self.dayFormatter
         return try (response.dailyUsage ?? []).map { item in
@@ -74,8 +103,14 @@ struct LaogouProvider: UsageProvider {
         }
     }
 
+    func fetchGroupRates(session: AuthSession) async throws -> [GroupRate] {
+        guard session.method == .webLogin else { return [] }
+        return try await gateway.fetchGroupRates(session: session)
+    }
+
     func fetchRecentUsage(session: AuthSession, query: UsageQuery) async throws -> UsagePage {
-        UsagePage(records: [], total: 0)
+        guard session.method == .webLogin else { return UsagePage(records: [], total: 0) }
+        return try await gateway.fetchRecentUsage(session: session, query: query)
     }
 
     private static let dayFormatter: DateFormatter = {

@@ -95,11 +95,14 @@ enum GatewayFixtureCheck {
         configuration.protocolClasses = [LaogouFixtureProtocol.self]
         let provider = LaogouProvider(baseURL: baseURL, session: URLSession(configuration: configuration))
         guard try definition.makeProvider(definition.defaultAddress).manifest.id == "laogou",
-              provider.manifest.supportedAuthMethods == [.apiKey],
-              provider.manifest.capabilities.contains(.usageSummary),
-              !provider.manifest.capabilities.contains(.requestDetails) else { throw FixtureFailure.invalid }
+              try LaogouProvider.endpoint(for: "https://api.laogou.org/login") == baseURL,
+              provider.manifest.supportedAuthMethods == [.webLogin, .apiKey],
+              provider.manifest.capabilities.contains(.requestDetails),
+              provider.manifest.capabilities.contains(.groupRates) else { throw FixtureFailure.invalid }
 
         let session = try await provider.authenticate(.apiKey, secret: " wallet ", username: nil)
+        guard provider.capabilities(for: session).contains(.usageSummary),
+              !provider.capabilities(for: session).contains(.requestDetails) else { throw FixtureFailure.invalid }
         let summary = try await provider.fetchOverview(session: session)
         let trend = try await provider.fetchTrend(session: session, days: 7)
         guard summary.availableBalance == Decimal(string: "12.34"), !summary.balanceIsQuota,
@@ -118,7 +121,31 @@ enum GatewayFixtureCheck {
             _ = try await provider.authenticate(.apiKey, secret: "invalid", username: nil)
             throw FixtureFailure.invalid
         } catch ProviderError.unauthenticated {}
-        print("Laogou fixtures passed: catalog, API Key, wallet, quota, daily and cumulative usage, trend, unauthorized")
+
+        GatewayFixtureProtocol.htmlResponse = false
+        let webConfig = URLSessionConfiguration.ephemeral
+        webConfig.protocolClasses = [GatewayFixtureProtocol.self]
+        let webProvider = LaogouProvider(baseURL: baseURL, session: URLSession(configuration: webConfig))
+        let webSession = try await webProvider.authenticate(.webLogin, secret: "fixture-access", username: "fixture-refresh")
+        guard webSession.method == .webLogin,
+              webSession.refreshToken == "fixture-refresh",
+              webProvider.capabilities(for: webSession).contains(.requestDetails),
+              webProvider.capabilities(for: webSession).contains(.groupRates) else { throw FixtureFailure.invalid }
+        let webRenewed = try await webProvider.renewSession(webSession)
+        let webOverview = try await webProvider.fetchOverview(session: webRenewed)
+        let webTrend = try await webProvider.fetchTrend(session: webRenewed, days: 7)
+        let webPage = try await webProvider.fetchRecentUsage(session: webRenewed, query: UsageQuery(page: 1, pageSize: 20))
+        let webRates = try await webProvider.fetchGroupRates(session: webRenewed)
+        guard webRenewed.method == .webLogin,
+              webRenewed.token == "fixture-access-2",
+              webRenewed.refreshToken == "fixture-refresh-2",
+              webOverview.availableBalance == Decimal(string: "42.5"),
+              webOverview.billingAccountID == "11",
+              webOverview.todayRequests == 3,
+              webTrend.count == 1,
+              webPage.records.count == 1,
+              webRates.count == 2 else { throw FixtureFailure.invalid }
+        print("Laogou fixtures passed: catalog, web login + refresh + full gateway, API Key fallback, wallet, quota, trend, unauthorized")
     }
 
 }

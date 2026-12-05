@@ -14,8 +14,15 @@ struct ProviderCapabilities: OptionSet, Sendable {
 enum AuthMethod: String, CaseIterable, Identifiable, Sendable {
     case apiKey
     case password
+    case webLogin
     var id: String { rawValue }
-    var title: String { self == .apiKey ? "API Key" : "账号密码" }
+    var title: String {
+        switch self {
+        case .apiKey: "API Key"
+        case .password: "账号密码"
+        case .webLogin: "网页登录"
+        }
+    }
 }
 
 enum MenuBarDisplay: String, CaseIterable, Identifiable, Sendable {
