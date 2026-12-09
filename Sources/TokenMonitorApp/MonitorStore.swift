@@ -284,7 +284,7 @@ final class MonitorStore: ObservableObject {
         rateNotificationsEnabled = enabled
         defaults.set(enabled, forKey: "rateNotificationsEnabled")
         if enabled { Task { rateNotificationMessage = await rateNotifications.requestAuthorization() } }
-        else { rateNotificationMessage = "系统通知已关闭，倍率变化仍会保留在面板中。" }
+        else { rateNotificationMessage = "系统通知已关闭，分组变化仍会保留在面板中。" }
     }
 
     private func recordGroupRates(accountID: String?, site: String, revision: Int) {

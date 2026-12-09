@@ -46,7 +46,7 @@ struct GroupRatesView: View {
                     Text("分组倍率不包含模型单价、长上下文及其他附加计费。")
                         .font(.caption2).foregroundStyle(.secondary)
                     if !store.rateChanges.isEmpty {
-                        Text("最近倍率变化").font(.subheadline.weight(.semibold))
+                        Text("最近分组变化").font(.subheadline.weight(.semibold))
                         ForEach(store.rateChanges) { change in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(change.summary).font(.caption.monospacedDigit())
@@ -55,7 +55,7 @@ struct GroupRatesView: View {
                             }
                         }
                     } else {
-                        Text("首次读取建立基准，此后倍率变化会保留在这里。")
+                        Text("首次读取建立基准，此后新上线分组与倍率变化会保留在这里。")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }

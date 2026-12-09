@@ -325,7 +325,7 @@ struct SettingsView: View {
                         }
                         .disabled(store.session == nil || !isCurrentSite || store.isRefreshing)
                         Divider().padding(.vertical, 4)
-                        Toggle("分组倍率变化时发送系统通知", isOn: Binding(
+                        Toggle("新上线分组或倍率变化时发送系统通知", isOn: Binding(
                             get: { store.rateNotificationsEnabled }, set: { store.updateRateNotifications($0) }
                         ))
                         .font(.caption)

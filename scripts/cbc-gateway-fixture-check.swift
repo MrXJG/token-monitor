@@ -56,6 +56,13 @@ enum GatewayFixtureCheck {
               tracker.observe(changed, scope: "site:other-account").isEmpty,
               tracker.observe([], scope: "site:account").isEmpty,
               tracker.history(scope: "site:account").count == 1 else { throw FixtureFailure.invalid }
+        let added = changed + [GroupRate(id: "8", name: "pro", multiplier: Decimal(string: "0.5")!)]
+        let addedChanges = tracker.observe(added, scope: "site:account")
+        guard addedChanges.count == 1, addedChanges[0].isNewGroup,
+              addedChanges[0].previous == nil, addedChanges[0].current == Decimal(string: "0.5"),
+              addedChanges[0].summary.contains("新上线"),
+              tracker.observe(added, scope: "site:account").isEmpty,
+              tracker.history(scope: "site:account").count == 2 else { throw FixtureFailure.invalid }
         let (today, models) = UsageAggregator.today(overview: overview, records: page.records)
         guard overview.availableBalance == Decimal(string: "42.5"),
               overview.frozenBalance == Decimal(string: "0.5"),

@@ -60,7 +60,7 @@ struct OverviewView: View {
                 VStack(alignment: .leading, spacing: MonitorLayout.sectionGap) {
                     if store.hasUnreadRateChange, let change = store.rateChanges.first {
                         VStack(alignment: .leading, spacing: 7) {
-                            Label("分组倍率已变化", systemImage: "bell.badge")
+                            Label(change.isNewGroup ? "发现新上线分组" : "分组倍率已变化", systemImage: "bell.badge")
                                 .font(.caption.weight(.semibold))
                             Text(change.summary).font(.caption.monospacedDigit())
                             HStack {

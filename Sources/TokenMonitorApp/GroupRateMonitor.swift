@@ -4,10 +4,16 @@ import UserNotifications
 struct GroupRateChange: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let groupName: String
-    let previous: Decimal
+    let previous: Decimal?
     let current: Decimal
     let detectedAt: Date
-    var summary: String { "\(groupName)：\(GroupRate.format(previous)) → \(GroupRate.format(current))" }
+    var isNewGroup: Bool { previous == nil }
+    var summary: String {
+        if let previous {
+            return "\(groupName)：\(GroupRate.format(previous)) → \(GroupRate.format(current))"
+        }
+        return "\(groupName)：新上线（\(GroupRate.format(current))）"
+    }
 }
 
 /// Baselines are isolated by site and authenticated account, never by a rotating token.
@@ -24,11 +30,21 @@ struct GroupRateTracker {
     }
     func history(scope: String) -> [GroupRateChange] { read(scope)?.changes ?? [] }
     func observe(_ groups: [GroupRate], scope: String, now: Date = .now) -> [GroupRateChange] {
+        guard !groups.isEmpty else { return [] }
         let previous = read(scope)
-        let changes = groups.compactMap { group -> GroupRateChange? in
-            guard let old = previous?.rates[group.id], old != group.multiplier else { return nil }
-            return GroupRateChange(id: UUID(), groupName: group.name, previous: old,
-                                   current: group.multiplier, detectedAt: now)
+        let changes: [GroupRateChange]
+        if let previous {
+            changes = groups.compactMap { group -> GroupRateChange? in
+                if let old = previous.rates[group.id] {
+                    guard old != group.multiplier else { return nil }
+                    return GroupRateChange(id: UUID(), groupName: group.name, previous: old,
+                                           current: group.multiplier, detectedAt: now)
+                }
+                return GroupRateChange(id: UUID(), groupName: group.name, previous: nil,
+                                       current: group.multiplier, detectedAt: now)
+            }
+        } else {
+            changes = []
         }
         var rates = previous?.rates ?? [:]
         for group in groups { rates[group.id] = group.multiplier }
@@ -56,11 +72,11 @@ final class RateNotificationService: NSObject, UNUserNotificationCenterDelegate 
         let authorizationTask = Task<String?, Never> {
         let status = await center.notificationSettings().authorizationStatus
         if status == .authorized || status == .provisional { return nil }
-        if status == .denied { return "系统通知未获允许，倍率变化仍会保留在面板中。" }
+        if status == .denied { return "系统通知未获允许，分组变化仍会保留在面板中。" }
         do {
             let allowed = try await center.requestAuthorization(options: [.alert, .sound])
-            return allowed ? nil : "系统通知未获允许，倍率变化仍会保留在面板中。"
-        } catch { return "系统通知暂不可用，倍率变化仍会保留在面板中。" }
+            return allowed ? nil : "系统通知未获允许，分组变化仍会保留在面板中。"
+        } catch { return "系统通知暂不可用，分组变化仍会保留在面板中。" }
         }
         self.authorizationTask = authorizationTask
         let message = await authorizationTask.value
@@ -71,13 +87,21 @@ final class RateNotificationService: NSObject, UNUserNotificationCenterDelegate 
         guard !changes.isEmpty else { return nil }
         if let message = await requestAuthorization() { return message }
         let content = UNMutableNotificationContent()
-        content.title = "\(site) 分组倍率变化"
+        let hasNewGroup = changes.contains(where: \.isNewGroup)
+        let hasRateUpdate = changes.contains { !$0.isNewGroup }
+        if hasNewGroup && hasRateUpdate {
+            content.title = "\(site) 分组与倍率变化"
+        } else if hasNewGroup {
+            content.title = "\(site) 新上线分组"
+        } else {
+            content.title = "\(site) 分组倍率变化"
+        }
         content.body = changes.map(\.summary).joined(separator: "；")
         content.sound = .default
         do {
             try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             return nil
-        } catch { return "系统通知发送失败，倍率变化已保留在面板中。" }
+        } catch { return "系统通知发送失败，分组变化已保留在面板中。" }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }

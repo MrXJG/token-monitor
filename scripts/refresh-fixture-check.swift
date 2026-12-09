@@ -231,6 +231,11 @@ enum RefreshFixtureCheck {
         try check(ratesStore.hasUnreadRateChange && ratesStore.rateChanges.count == 1, "rate change visible even when system notifications disabled")
         await ratesStore.refresh()
         try check(ratesStore.rateChanges.count == 1, "unchanged refresh does not duplicate alert")
+        await ratesProbe.addGroup(id: "8", name: "pro", multiplier: Decimal(string: "0.5")!)
+        await ratesStore.refresh()
+        try check(ratesStore.hasUnreadRateChange && ratesStore.rateChanges.count == 2 && ratesStore.rateChanges.first?.isNewGroup == true, "new group triggers alert")
+        await ratesStore.refresh()
+        try check(ratesStore.rateChanges.count == 2, "unchanged refresh after new group does not duplicate alert")
         let previousRateDate = ratesStore.groupRatesUpdated
         await ratesProbe.setFailure(true)
         await ratesStore.refresh()
@@ -243,7 +248,7 @@ enum RefreshFixtureCheck {
         let restoredRates = MonitorStore(provider: ratesProbe, loadSavedCredentials: false, defaults: defaults)
         restoredRates.session = session
         await restoredRates.refresh()
-        try check(!restoredRates.hasUnreadRateChange && restoredRates.rateChanges.count == 1, "acknowledgement and history survive restart")
+        try check(!restoredRates.hasUnreadRateChange && restoredRates.rateChanges.count == 2, "acknowledgement and history survive restart")
         await ratesProbe.changeAccount()
         await restoredRates.refresh()
         try check(restoredRates.rateChanges.isEmpty && !restoredRates.hasUnreadRateChange, "different account gets independent baseline")
@@ -322,9 +327,11 @@ private actor GroupRatesProbe: UsageProvider {
     private var rate = Decimal(string: "0.2")!
     private var fail = false
     private var account = "first-account"
+    private var extraGroups: [GroupRate] = []
     func setRate(_ value: Decimal) { rate = value }
+    func addGroup(id: String, name: String, multiplier: Decimal) { extraGroups.append(GroupRate(id: id, name: name, multiplier: multiplier)) }
     func setFailure(_ value: Bool) { fail = value }
-    func changeAccount() { account = "second-account"; rate = 1 }
+    func changeAccount() { account = "second-account"; rate = 1; extraGroups = [] }
     func authenticate(_ method: AuthMethod, secret: String, username: String?) async throws -> AuthSession { throw ProviderError.unsupported("fixture") }
     func fetchOverview(session: AuthSession) async throws -> UsageOverview {
         var overview = try await RefreshProbe().fetchOverview(session: session)
@@ -334,7 +341,7 @@ private actor GroupRatesProbe: UsageProvider {
     func fetchTrend(session: AuthSession, days: Int) async throws -> [UsageBucket] { [] }
     func fetchGroupRates(session: AuthSession) async throws -> [GroupRate] {
         if fail { throw ProviderError.server("rates unavailable") }
-        return [GroupRate(id: "7", name: "ultra", multiplier: rate)]
+        return [GroupRate(id: "7", name: "ultra", multiplier: rate)] + extraGroups
     }
     func fetchRecentUsage(session: AuthSession, query: UsageQuery) async throws -> UsagePage {
         var record = try await RecordPagesProbe().fetchRecentUsage(session: session, query: UsageQuery(pageSize: 1)).records[0]
