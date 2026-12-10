@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 // Disambiguate the property wrapper from the SDK's same-named State macro.
@@ -15,6 +16,24 @@ struct SettingsView: View {
     @ViewState private var showsSiteManagement = false
     @ViewState private var sitePendingHiding: SiteProfile?
     @ViewState private var showsWebLogin = false
+    @ViewState private var loginItemStatus = SMAppService.mainApp.status
+    @ViewState private var loginItemError: String?
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        loginItemError = nil
+        defer { loginItemStatus = service.status }
+        do {
+            if enabled {
+                try service.register()
+            } else {
+                try service.unregister()
+            }
+        } catch {
+            loginItemError = error.localizedDescription
+        }
+    }
+
     enum SettingsSection: String, CaseIterable, Identifiable {
         case connection = "连接", refresh = "刷新", menuBar = "菜单栏"
         var id: String { rawValue }
@@ -345,6 +364,23 @@ struct SettingsView: View {
                             ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.menu)
+                        Divider().padding(.vertical, 4)
+                        Toggle("登录 Mac 时自动启动", isOn: Binding(
+                            get: { loginItemStatus == .enabled || loginItemStatus == .requiresApproval },
+                            set: { setLaunchAtLogin($0) }
+                        ))
+                        if loginItemStatus == .requiresApproval {
+                            Button("在系统设置中允许登录项") {
+                                SMAppService.openSystemSettingsLoginItems()
+                            }
+                        }
+                        if let loginItemError {
+                            Text(loginItemError).font(.caption).foregroundStyle(.red)
+                        }
+                    }
+                    .onAppear { loginItemStatus = SMAppService.mainApp.status }
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                        loginItemStatus = SMAppService.mainApp.status
                     }
                     }
                 }
